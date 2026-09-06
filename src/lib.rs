@@ -32,6 +32,9 @@ pub struct SearchPage<T> {
 pub trait Series {
     /// Returns the unique identifier for this series as defined by the metadata provider.
     fn id(&self) -> &str;
+
+    /// Returns the title used to compare this series with a parsed filename.
+    fn title(&self) -> &str;
 }
 
 /// A metadata provider capable of searching for anime series by title.
@@ -46,28 +49,43 @@ pub trait Searcher {
         page: Option<u16>,
     ) -> impl Future<Output = anyhow::Result<SearchPage<Self::Series>>>;
 
-    /// Iterates over all pages of results for `query` until a series matching `series_id` is
-    /// found, or all pages are exhausted.
-    fn search_until_found(
+    /// Resolves a query to the series with the closest title across all search pages.
+    fn resolve_title(
         &self,
         query: &str,
-        series_id: &str,
     ) -> impl Future<Output = anyhow::Result<Option<Self::Series>>> {
         async move {
-            for page in 1u16.. {
-                let result = self.search(query, Some(page)).await?;
-                let found = result.items.into_iter().find(|s| s.id() == series_id);
+            let query_title = query.to_lowercase();
+            let mut best: Option<(usize, Self::Series)> = None;
+            let mut page = 1u16;
 
-                if found.is_some() {
-                    return Ok(found);
+            loop {
+                let result = self.search(query, Some(page)).await?;
+
+                for series in result.items {
+                    if series.title().is_empty() {
+                        continue;
+                    }
+
+                    let distance =
+                        strsim::levenshtein(&query_title, &series.title().to_lowercase());
+                    if distance == 0 {
+                        return Ok(Some(series));
+                    }
+                    if best.as_ref().is_none_or(|(score, _)| distance < *score) {
+                        best = Some((distance, series));
+                    }
                 }
 
                 if !result.has_next_page {
                     break;
                 }
+                page = page
+                    .checked_add(1)
+                    .ok_or_else(|| anyhow::anyhow!("search pagination limit exceeded"))?;
             }
 
-            Ok(None)
+            Ok(best.map(|(_, series)| series))
         }
     }
 }
@@ -134,22 +152,24 @@ impl EpisodeFile {
     }
 
     fn alternative_titles(&self) -> Vec<String> {
-        let mut titles = vec![self.title.clone()];
+        let Some(season) = self.season.filter(|&season| season > 1) else {
+            return vec![self.title.clone()];
+        };
 
-        if let Some(season) = self.season {
-            let suffix = match season {
+        let suffix = match season % 100 {
+            11..=13 => "th",
+            _ => match season % 10 {
                 1 => "st",
                 2 => "nd",
                 3 => "rd",
                 _ => "th",
-            };
+            },
+        };
 
-            titles.push(format!("{} {season}", self.title));
-            titles.push(format!("{} {season}{suffix} Season", self.title));
-            titles.push(format!("{} Season {season}", self.title));
-        }
-
-        titles
+        vec![
+            format!("{} {season}{suffix} Season", self.title),
+            format!("{} Season {season}", self.title),
+        ]
     }
 }
 
@@ -187,10 +207,10 @@ async fn resolve_episode<S: Searcher>(
         return Ok(None);
     };
 
-    if title_resolves_to_series(searcher, representative, series_id)
-        .await?
-        .is_none()
-    {
+    let Some(series) = resolve_file_series(searcher, representative).await? else {
+        return Ok(None);
+    };
+    if series.id() != series_id {
         return Ok(None);
     }
 
@@ -199,27 +219,15 @@ async fn resolve_episode<S: Searcher>(
         .find_map(|file| (file.episode == episode_number).then_some(file.index)))
 }
 
-/// Determines whether the title of a parsed file refers to the series identified by `series_id`.
-/// All title variants are searched in parallel to reduce total latency,
-/// especially in the negative case where no variant matches.
-async fn title_resolves_to_series<S: Searcher>(
+async fn resolve_file_series<S: Searcher>(
     searcher: &S,
     file: &EpisodeFile,
-    series_id: &str,
 ) -> anyhow::Result<Option<S::Series>> {
-    let titles = file.alternative_titles();
-    let results = futures::future::select_ok(titles.into_iter().map(|title| {
-        Box::pin(async move {
-            searcher
-                .search_until_found(&title, series_id)
-                .await?
-                .ok_or(anyhow::anyhow!("not found"))
-        })
-    }))
-    .await;
-
-    match results {
-        Ok((series, _)) => Ok(Some(series)),
-        Err(_) => Ok(None),
+    for title in file.alternative_titles() {
+        if let Some(series) = searcher.resolve_title(&title).await? {
+            return Ok(Some(series));
+        }
     }
+
+    Ok(None)
 }

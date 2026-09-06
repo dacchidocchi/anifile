@@ -6,4 +6,7 @@ edition = "2024"
 [dependencies]
 anitomy = { git = "https://github.com/Rapptz/anitomy-rs.git", rev = "c5271be" }
 anyhow = "1.0.102"
-futures = "0.3.32"
+strsim = "0.11.1"
+
+[dev-dependencies]
+futures-executor = "0.3.32"
