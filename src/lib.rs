@@ -49,20 +49,24 @@ pub async fn find_episode<F: IndexedFile, S: Searcher>(
         .filter(|file| file.episode == episode_number)
         .collect();
 
-    // Fast path: if the target series provides a title, check for an exact case-insensitive
+    // Fast path: if the target series provides titles, check for an exact case-insensitive
     // match against candidate title variants (file title first, then parent directory title)
     // to avoid unnecessary searcher calls.
-    if !series.title().is_empty() {
-        let target_title = series.title().to_lowercase();
+    let target_titles: Vec<_> = series
+        .titles()
+        .filter(|title| !title.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    if !target_titles.is_empty() {
         if let Some(index) =
-            match_exact_title(&candidates, |file| file.title.as_ref(), &target_title)
+            match_exact_title(&candidates, |file| file.title.as_ref(), &target_titles)
         {
             return Ok(Some(index));
         }
         if let Some(index) = match_exact_title(
             &candidates,
             |file| file.parent_title.as_ref(),
-            &target_title,
+            &target_titles,
         ) {
             return Ok(Some(index));
         }
@@ -113,17 +117,16 @@ pub async fn find_episode<F: IndexedFile, S: Searcher>(
 fn match_exact_title(
     candidates: &[EpisodeFile],
     get_title: impl Fn(&EpisodeFile) -> Option<&EpisodeTitle>,
-    target_title: &str,
+    target_titles: &[String],
 ) -> Option<usize> {
     for file in candidates {
         let Some(title) = get_title(file) else {
             continue;
         };
-        if title
-            .variants()
-            .iter()
-            .any(|variant| variant.to_lowercase() == target_title)
-        {
+        if title.variants().iter().any(|variant| {
+            let lower = variant.to_lowercase();
+            target_titles.iter().any(|target| target == &lower)
+        }) {
             return Some(file.index);
         }
     }

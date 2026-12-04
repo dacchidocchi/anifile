@@ -12,8 +12,8 @@ impl Series for TestSeries {
         self.id
     }
 
-    fn title(&self) -> &str {
-        self.title
+    fn titles(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.title)
     }
 }
 

@@ -14,8 +14,9 @@ pub trait Series {
     /// Returns the unique identifier for this series as defined by the metadata provider.
     fn id(&self) -> &str;
 
-    /// Returns the series title used for matching against parsed filenames and directories.
-    fn title(&self) -> &str;
+    /// Returns all known titles for this series (e.g., canonical, localized, and alternatives)
+    /// used for matching against parsed filenames and directories.
+    fn titles(&self) -> impl Iterator<Item = &str>;
 }
 
 /// A metadata provider capable of searching for anime series by title.
@@ -51,14 +52,16 @@ pub trait Searcher {
                     .map_err(Error::Search)?;
 
                 for series in result.items {
-                    if series.title().is_empty() {
-                        continue;
-                    }
-
                     // TODO: Avoid matching an episode title to an unrelated series solely because
                     // it is the closest search result.
-                    let distance =
-                        strsim::levenshtein(&query_title, &series.title().to_lowercase());
+                    let Some(distance) = series
+                        .titles()
+                        .filter(|title| !title.is_empty())
+                        .map(|title| strsim::levenshtein(&query_title, &title.to_lowercase()))
+                        .min()
+                    else {
+                        continue;
+                    };
                     // Stop paginating immediately on an exact case-insensitive match.
                     if distance == 0 {
                         return Ok(Some(series));
