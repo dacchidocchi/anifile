@@ -51,47 +51,33 @@ where
     }
 }
 
-fn page(items: Vec<TestSeries>, has_next_page: bool) -> SearchPage<TestSeries> {
-    SearchPage {
-        items,
-        has_next_page,
-    }
-}
-
-fn series(id: &'static str, title: &'static str) -> TestSeries {
-    TestSeries { id, title }
-}
-
-fn file(index: usize, name: &'static str) -> TestFile {
-    TestFile {
-        index,
-        name: Some(name),
-    }
-}
-
 fn season_candidates() -> Vec<TestSeries> {
     vec![
-        series(
-            "season-1",
-            "Is It Wrong to Try to Pick Up Girls in a Dungeon?",
-        ),
-        series(
-            "season-2",
-            "Is It Wrong to Try to Pick Up Girls in a Dungeon? II",
-        ),
+        TestSeries {
+            id: "season-1",
+            title: "Is It Wrong to Try to Pick Up Girls in a Dungeon?",
+        },
+        TestSeries {
+            id: "season-2",
+            title: "Is It Wrong to Try to Pick Up Girls in a Dungeon? II",
+        },
     ]
 }
 
 fn season_files() -> Vec<TestFile> {
     vec![
-        file(
-            42,
-            "Is It Wrong To Try To Pick Up Girls In A Dungeon - S01E01 - Adventurer Bell Cranel.mkv",
-        ),
-        file(
-            7,
-            "Is It Wrong To Try To Pick Up Girls In A Dungeon - S02E01 - Party Banquet Of The Gods.mkv",
-        ),
+        TestFile {
+            index: 42,
+            name: Some(
+                "Is It Wrong To Try To Pick Up Girls In A Dungeon - S01E01 - Adventurer Bell Cranel.mkv",
+            ),
+        },
+        TestFile {
+            index: 7,
+            name: Some(
+                "Is It Wrong To Try To Pick Up Girls In A Dungeon - S02E01 - Party Banquet Of The Gods.mkv",
+            ),
+        },
     ]
 }
 
@@ -108,14 +94,20 @@ fn selects_the_requested_season_regardless_of_file_or_candidate_order() {
                 if reverse_candidates {
                     candidates.reverse();
                 }
-                Ok(page(candidates, false))
+                Ok(SearchPage {
+                    items: candidates,
+                    has_next_page: false,
+                })
             });
 
             assert_eq!(
                 block_on(find_episode(
                     &files,
                     &searcher,
-                    "season-1",
+                    &TestSeries {
+                        id: "season-1",
+                        title: ""
+                    },
                     1,
                     anifile::ResolveOptions::default()
                 ))
@@ -126,7 +118,10 @@ fn selects_the_requested_season_regardless_of_file_or_candidate_order() {
                 block_on(find_episode(
                     &files,
                     &searcher,
-                    "season-2",
+                    &TestSeries {
+                        id: "season-2",
+                        title: ""
+                    },
                     1,
                     anifile::ResolveOptions::default()
                 ))
@@ -140,13 +135,21 @@ fn selects_the_requested_season_regardless_of_file_or_candidate_order() {
 #[test]
 fn rejects_a_different_season_even_when_the_requested_id_is_in_search_results() {
     let files = season_files();
-    let searcher = TestSearcher(|_: &str, _: Option<u16>| Ok(page(season_candidates(), false)));
+    let searcher = TestSearcher(|_: &str, _: Option<u16>| {
+        Ok(SearchPage {
+            items: season_candidates(),
+            has_next_page: false,
+        })
+    });
 
     assert_eq!(
         block_on(find_episode(
             &files[1..],
             &searcher,
-            "season-1",
+            &TestSeries {
+                id: "season-1",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -157,7 +160,10 @@ fn rejects_a_different_season_even_when_the_requested_id_is_in_search_results() 
         block_on(find_episode(
             &files[..1],
             &searcher,
-            "season-2",
+            &TestSeries {
+                id: "season-2",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -169,20 +175,38 @@ fn rejects_a_different_season_even_when_the_requested_id_is_in_search_results() 
 #[test]
 fn selects_the_requested_episode_and_preserves_the_original_file_index() {
     let files = [
-        file(13, "Example - 01.mkv"),
-        file(81, "Example - 02.mkv"),
-        file(5, "Example - 03.mkv"),
+        TestFile {
+            index: 13,
+            name: Some("Example - 01.mkv"),
+        },
+        TestFile {
+            index: 81,
+            name: Some("Example - 02.mkv"),
+        },
+        TestFile {
+            index: 5,
+            name: Some("Example - 03.mkv"),
+        },
     ];
     let searcher = TestSearcher(|query: &str, _: Option<u16>| {
         assert_eq!(query, "Example");
-        Ok(page(vec![series("example", "Example")], false))
+        Ok(SearchPage {
+            items: vec![TestSeries {
+                id: "example",
+                title: "Example",
+            }],
+            has_next_page: false,
+        })
     });
 
     assert_eq!(
         block_on(find_episode(
             &files,
             &searcher,
-            "example",
+            &TestSeries {
+                id: "example",
+                title: ""
+            },
             2,
             anifile::ResolveOptions::default()
         ))
@@ -193,7 +217,10 @@ fn selects_the_requested_episode_and_preserves_the_original_file_index() {
         block_on(find_episode(
             &files,
             &searcher,
-            "example",
+            &TestSeries {
+                id: "example",
+                title: ""
+            },
             4,
             anifile::ResolveOptions::default()
         ))
@@ -206,14 +233,23 @@ fn selects_the_requested_episode_and_preserves_the_original_file_index() {
 fn does_not_fall_back_to_the_base_title_for_later_seasons() {
     let searcher = TestSearcher(|query: &str, _: Option<u16>| {
         assert!(matches!(query, "Example 2nd Season" | "Example Season 2"));
-        Ok(page(vec![], false))
+        Ok(SearchPage {
+            items: vec![],
+            has_next_page: false,
+        })
     });
 
     assert_eq!(
         block_on(find_episode(
-            &[file(3, "Example - S02E01.mkv")],
+            &[TestFile {
+                index: 3,
+                name: Some("Example - S02E01.mkv")
+            }],
             &searcher,
-            "example",
+            &TestSeries {
+                id: "example",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -227,17 +263,29 @@ fn tries_the_next_season_variant_when_the_first_has_no_results() {
     let searcher = TestSearcher(|query: &str, _: Option<u16>| {
         let items = match query {
             "Example 2nd Season" => vec![],
-            "Example Season 2" => vec![series("season-2", "Example Season 2")],
+            "Example Season 2" => vec![TestSeries {
+                id: "season-2",
+                title: "Example Season 2",
+            }],
             _ => panic!("unexpected query: {query}"),
         };
-        Ok(page(items, false))
+        Ok(SearchPage {
+            items,
+            has_next_page: false,
+        })
     });
 
     assert_eq!(
         block_on(find_episode(
-            &[file(3, "Example - S02E01.mkv")],
+            &[TestFile {
+                index: 3,
+                name: Some("Example - S02E01.mkv")
+            }],
             &searcher,
-            "season-2",
+            &TestSeries {
+                id: "season-2",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -250,14 +298,26 @@ fn tries_the_next_season_variant_when_the_first_has_no_results() {
 fn does_not_try_other_variants_just_to_find_the_requested_id() {
     let searcher = TestSearcher(|query: &str, _: Option<u16>| {
         assert_eq!(query, "Example 2nd Season");
-        Ok(page(vec![series("season-2", "Example 2nd Season")], false))
+        Ok(SearchPage {
+            items: vec![TestSeries {
+                id: "season-2",
+                title: "Example 2nd Season",
+            }],
+            has_next_page: false,
+        })
     });
 
     assert_eq!(
         block_on(find_episode(
-            &[file(3, "Example - S02E01.mkv")],
+            &[TestFile {
+                index: 3,
+                name: Some("Example - S02E01.mkv")
+            }],
             &searcher,
-            "season-1",
+            &TestSeries {
+                id: "season-1",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -271,8 +331,20 @@ fn chooses_the_closest_title_across_pages() {
     let searcher = TestSearcher(|query: &str, number: Option<u16>| {
         assert_eq!(query, "Example");
         Ok(match number {
-            Some(1) => page(vec![series("farther", "Example Extended")], true),
-            Some(2) => page(vec![series("closer", "Example!")], false),
+            Some(1) => SearchPage {
+                items: vec![TestSeries {
+                    id: "farther",
+                    title: "Example Extended",
+                }],
+                has_next_page: true,
+            },
+            Some(2) => SearchPage {
+                items: vec![TestSeries {
+                    id: "closer",
+                    title: "Example!",
+                }],
+                has_next_page: false,
+            },
             _ => panic!("unexpected page: {number:?}"),
         })
     });
@@ -291,10 +363,19 @@ fn matches_titles_case_insensitively_and_stops_at_an_exact_match() {
     let searcher = TestSearcher(|query: &str, number: Option<u16>| {
         assert_eq!(query, "Example");
         assert_eq!(number, Some(1));
-        Ok(page(
-            vec![series("other", "Example II"), series("exact", "EXAMPLE")],
-            true,
-        ))
+        Ok(SearchPage {
+            items: vec![
+                TestSeries {
+                    id: "other",
+                    title: "Example II",
+                },
+                TestSeries {
+                    id: "exact",
+                    title: "EXAMPLE",
+                },
+            ],
+            has_next_page: true,
+        })
     });
 
     assert_eq!(
@@ -309,10 +390,19 @@ fn matches_titles_case_insensitively_and_stops_at_an_exact_match() {
 #[test]
 fn keeps_the_first_candidate_when_title_distances_tie() {
     let searcher = TestSearcher(|_: &str, _: Option<u16>| {
-        Ok(page(
-            vec![series("first", "Example!"), series("second", "Example?")],
-            false,
-        ))
+        Ok(SearchPage {
+            items: vec![
+                TestSeries {
+                    id: "first",
+                    title: "Example!",
+                },
+                TestSeries {
+                    id: "second",
+                    title: "Example?",
+                },
+            ],
+            has_next_page: false,
+        })
     });
 
     assert_eq!(
@@ -326,8 +416,19 @@ fn keeps_the_first_candidate_when_title_distances_tie() {
 
 #[test]
 fn returns_none_when_no_candidate_has_a_title() {
-    for candidates in [vec![], vec![series("untitled", "")]] {
-        let searcher = TestSearcher(|_: &str, _: Option<u16>| Ok(page(candidates.clone(), false)));
+    for candidates in [
+        vec![],
+        vec![TestSeries {
+            id: "untitled",
+            title: "",
+        }],
+    ] {
+        let searcher = TestSearcher(|_: &str, _: Option<u16>| {
+            Ok(SearchPage {
+                items: candidates.clone(),
+                has_next_page: false,
+            })
+        });
         assert!(
             block_on(searcher.resolve_title("Example"))
                 .unwrap()
@@ -339,15 +440,27 @@ fn returns_none_when_no_candidate_has_a_title() {
 #[test]
 fn propagates_search_errors_instead_of_accepting_an_incomplete_search() {
     let searcher = TestSearcher(|_: &str, number: Option<u16>| match number {
-        Some(1) => Ok(page(vec![series("approximate", "Example Extended")], true)),
+        Some(1) => Ok(SearchPage {
+            items: vec![TestSeries {
+                id: "approximate",
+                title: "Example Extended",
+            }],
+            has_next_page: true,
+        }),
         Some(2) => Err("search unavailable"),
         _ => panic!("unexpected page: {number:?}"),
     });
 
     let error = block_on(find_episode(
-        &[file(3, "Example - 01.mkv")],
+        &[TestFile {
+            index: 3,
+            name: Some("Example - 01.mkv"),
+        }],
         &searcher,
-        "approximate",
+        &TestSeries {
+            id: "approximate",
+            title: "",
+        },
         1,
         anifile::ResolveOptions::default(),
     ))
@@ -365,15 +478,24 @@ fn ignores_missing_names_and_files_without_episode_metadata() {
             index: 1,
             name: None,
         },
-        file(2, ""),
-        file(3, "README.txt"),
+        TestFile {
+            index: 2,
+            name: Some(""),
+        },
+        TestFile {
+            index: 3,
+            name: Some("README.txt"),
+        },
     ];
 
     assert_eq!(
         block_on(find_episode(
             &files,
             &searcher,
-            "example",
+            &TestSeries {
+                id: "example",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -384,7 +506,10 @@ fn ignores_missing_names_and_files_without_episode_metadata() {
         block_on(find_episode::<TestFile, _>(
             &[],
             &searcher,
-            "example",
+            &TestSeries {
+                id: "example",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -395,25 +520,67 @@ fn ignores_missing_names_and_files_without_episode_metadata() {
 
 fn dxd_candidates() -> Vec<TestSeries> {
     vec![
-        series("6550", "High School DxD"),
-        series("7258", "High School DxD New"),
-        series("8514", "High School DxD BorN"),
-        series("12677", "High School DxD Hero"),
-        series("6801", "High School DxD OVA"),
-        series("6944", "High School DxD Specials"),
+        TestSeries {
+            id: "6550",
+            title: "High School DxD",
+        },
+        TestSeries {
+            id: "7258",
+            title: "High School DxD New",
+        },
+        TestSeries {
+            id: "8514",
+            title: "High School DxD BorN",
+        },
+        TestSeries {
+            id: "12677",
+            title: "High School DxD Hero",
+        },
+        TestSeries {
+            id: "6801",
+            title: "High School DxD OVA",
+        },
+        TestSeries {
+            id: "6944",
+            title: "High School DxD Specials",
+        },
     ]
 }
 
 fn dxd_files() -> Vec<TestFile> {
     vec![
-        file(0, "[Judas] High School DxD S1 - SP01.mkv"),
-        file(1, "[Judas] High School DxD S1 - SP02.mkv"),
-        file(6, "[Judas] High School DxD S1 - 01.mkv"),
-        file(7, "[Judas] High School DxD S1 - 02.mkv"),
-        file(18, "[Judas] High School DxD S1 - NCED.mkv"),
-        file(19, "[Judas] High School DxD S1 - NCOP.mkv"),
-        file(20, "[Judas] High School DxD S1 - OVA 1.mkv"),
-        file(21, "[Judas] High School DxD S1 - OVA 2.mkv"),
+        TestFile {
+            index: 0,
+            name: Some("[Judas] High School DxD S1 - SP01.mkv"),
+        },
+        TestFile {
+            index: 1,
+            name: Some("[Judas] High School DxD S1 - SP02.mkv"),
+        },
+        TestFile {
+            index: 6,
+            name: Some("[Judas] High School DxD S1 - 01.mkv"),
+        },
+        TestFile {
+            index: 7,
+            name: Some("[Judas] High School DxD S1 - 02.mkv"),
+        },
+        TestFile {
+            index: 18,
+            name: Some("[Judas] High School DxD S1 - NCED.mkv"),
+        },
+        TestFile {
+            index: 19,
+            name: Some("[Judas] High School DxD S1 - NCOP.mkv"),
+        },
+        TestFile {
+            index: 20,
+            name: Some("[Judas] High School DxD S1 - OVA 1.mkv"),
+        },
+        TestFile {
+            index: 21,
+            name: Some("[Judas] High School DxD S1 - OVA 2.mkv"),
+        },
     ]
 }
 
@@ -430,7 +597,10 @@ fn separates_regular_episodes_specials_and_ovas_in_the_same_season() {
                 if reverse_candidates {
                     candidates.reverse();
                 }
-                Ok(page(candidates, false))
+                Ok(SearchPage {
+                    items: candidates,
+                    has_next_page: false,
+                })
             });
 
             for (id, episode, index) in [
@@ -445,7 +615,7 @@ fn separates_regular_episodes_specials_and_ovas_in_the_same_season() {
                     block_on(find_episode(
                         &files,
                         &searcher,
-                        id,
+                        &TestSeries { id, title: "" },
                         episode,
                         anifile::ResolveOptions::default()
                     ))
@@ -459,7 +629,12 @@ fn separates_regular_episodes_specials_and_ovas_in_the_same_season() {
 
 #[test]
 fn does_not_use_specials_or_ovas_when_regular_episodes_are_missing() {
-    let searcher = TestSearcher(|_: &str, _: Option<u16>| Ok(page(dxd_candidates(), false)));
+    let searcher = TestSearcher(|_: &str, _: Option<u16>| {
+        Ok(SearchPage {
+            items: dxd_candidates(),
+            has_next_page: false,
+        })
+    });
     let files = dxd_files()
         .into_iter()
         .filter(|file| ![6, 7].contains(&file.index))
@@ -468,7 +643,10 @@ fn does_not_use_specials_or_ovas_when_regular_episodes_are_missing() {
         block_on(find_episode(
             &files,
             &searcher,
-            "6550",
+            &TestSeries {
+                id: "6550",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -482,16 +660,28 @@ fn special_searches_preserve_both_season_and_type() {
     let searcher = TestSearcher(|query: &str, _: Option<u16>| {
         let items = match query {
             "Example 2nd Season Specials" => vec![],
-            "Example Season 2 Specials" => vec![series("specials", "Example Season 2 Specials")],
+            "Example Season 2 Specials" => vec![TestSeries {
+                id: "specials",
+                title: "Example Season 2 Specials",
+            }],
             _ => panic!("unexpected query: {query}"),
         };
-        Ok(page(items, false))
+        Ok(SearchPage {
+            items,
+            has_next_page: false,
+        })
     });
     assert_eq!(
         block_on(find_episode(
-            &[file(3, "Example S2 - SP01.mkv")],
+            &[TestFile {
+                index: 3,
+                name: Some("Example S2 - SP01.mkv")
+            }],
             &searcher,
-            "specials",
+            &TestSeries {
+                id: "specials",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -509,13 +699,25 @@ fn special_label_variants_resolve_to_the_specials_title() {
     ] {
         let searcher = TestSearcher(|query: &str, _: Option<u16>| {
             assert_eq!(query, "Example Specials");
-            Ok(page(vec![series("specials", "Example Specials")], false))
+            Ok(SearchPage {
+                items: vec![TestSeries {
+                    id: "specials",
+                    title: "Example Specials",
+                }],
+                has_next_page: false,
+            })
         });
         assert_eq!(
             block_on(find_episode(
-                &[file(8, name)],
+                &[TestFile {
+                    index: 8,
+                    name: Some(name)
+                }],
                 &searcher,
-                "specials",
+                &TestSeries {
+                    id: "specials",
+                    title: ""
+                },
                 1,
                 anifile::ResolveOptions::default()
             ))
@@ -530,14 +732,23 @@ fn numbered_openings_and_endings_are_not_selected_as_episodes() {
     let searcher =
         TestSearcher(|_: &str, _: Option<u16>| panic!("opening or ending triggered a search"));
     let files = [
-        file(34, "[Judas] High School DxD S2 - NCED 1.mkv"),
-        file(36, "[Judas] High School DxD S2 - NCOP 1.mkv"),
+        TestFile {
+            index: 34,
+            name: Some("[Judas] High School DxD S2 - NCED 1.mkv"),
+        },
+        TestFile {
+            index: 36,
+            name: Some("[Judas] High School DxD S2 - NCOP 1.mkv"),
+        },
     ];
     assert_eq!(
         block_on(find_episode(
             &files,
             &searcher,
-            "7258",
+            &TestSeries {
+                id: "7258",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -549,25 +760,43 @@ fn numbered_openings_and_endings_are_not_selected_as_episodes() {
 #[test]
 fn fallback_resolves_bokutachi_when_the_recap_has_the_closest_title() {
     let files = [
-        file(7, "[EMBER] Bokutachi no Remake - 02.mkv"),
-        file(3, "[EMBER] Bokutachi no Remake - 01.mkv"),
-        file(5, "[EMBER] Bokutachi no Remake - 06.5.mkv"),
+        TestFile {
+            index: 7,
+            name: Some("[EMBER] Bokutachi no Remake - 02.mkv"),
+        },
+        TestFile {
+            index: 3,
+            name: Some("[EMBER] Bokutachi no Remake - 01.mkv"),
+        },
+        TestFile {
+            index: 5,
+            name: Some("[EMBER] Bokutachi no Remake - 06.5.mkv"),
+        },
     ];
     let searcher = TestSearcher(|query: &str, _: Option<u16>| {
         assert_eq!(query, "Bokutachi no Remake");
-        Ok(page(
-            vec![
-                series("42924", "Remake our Life!"),
-                series("44990", "Bokutachi no Remake Recap"),
+        Ok(SearchPage {
+            items: vec![
+                TestSeries {
+                    id: "42924",
+                    title: "Remake our Life!",
+                },
+                TestSeries {
+                    id: "44990",
+                    title: "Bokutachi no Remake Recap",
+                },
             ],
-            false,
-        ))
+            has_next_page: false,
+        })
     });
     assert_eq!(
         block_on(find_episode(
             &files,
             &searcher,
-            "42924",
+            &TestSeries {
+                id: "42924",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -579,7 +808,10 @@ fn fallback_resolves_bokutachi_when_the_recap_has_the_closest_title() {
             block_on(find_episode(
                 &files,
                 &searcher,
-                "42924",
+                &TestSeries {
+                    id: "42924",
+                    title: ""
+                },
                 episode,
                 anifile::ResolveOptions {
                     fallback: anifile::Fallback::AllFiles
@@ -593,14 +825,31 @@ fn fallback_resolves_bokutachi_when_the_recap_has_the_closest_title() {
 
 #[test]
 fn fallback_handles_empty_search_results_and_keeps_the_requested_episode() {
-    let searcher = TestSearcher(|_: &str, _: Option<u16>| Ok(page(vec![], false)));
-    let files = [file(20, "Example - 02.mkv"), file(10, "Example - 01.mkv")];
+    let searcher = TestSearcher(|_: &str, _: Option<u16>| {
+        Ok(SearchPage {
+            items: vec![],
+            has_next_page: false,
+        })
+    });
+    let files = [
+        TestFile {
+            index: 20,
+            name: Some("Example - 02.mkv"),
+        },
+        TestFile {
+            index: 10,
+            name: Some("Example - 01.mkv"),
+        },
+    ];
     for (episode, expected) in [(1, Some(10)), (2, Some(20)), (3, None)] {
         assert_eq!(
             block_on(find_episode(
                 &files,
                 &searcher,
-                "expected",
+                &TestSeries {
+                    id: "expected",
+                    title: ""
+                },
                 episode,
                 anifile::ResolveOptions {
                     fallback: anifile::Fallback::AllFiles
@@ -616,12 +865,24 @@ fn fallback_handles_empty_search_results_and_keeps_the_requested_episode() {
 fn fallback_keeps_untitled_videos_without_a_parent_path() {
     let searcher =
         TestSearcher(|_: &str, _: Option<u16>| panic!("untitled file should not trigger a search"));
-    let files = [file(10, "E01.mkv"), file(20, "E02.mkv")];
+    let files = [
+        TestFile {
+            index: 10,
+            name: Some("E01.mkv"),
+        },
+        TestFile {
+            index: 20,
+            name: Some("E02.mkv"),
+        },
+    ];
     assert_eq!(
         block_on(find_episode(
             &files,
             &searcher,
-            "expected",
+            &TestSeries {
+                id: "expected",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -632,7 +893,10 @@ fn fallback_keeps_untitled_videos_without_a_parent_path() {
         block_on(find_episode(
             &files,
             &searcher,
-            "expected",
+            &TestSeries {
+                id: "expected",
+                title: ""
+            },
             1,
             anifile::ResolveOptions {
                 fallback: anifile::Fallback::AllFiles
@@ -650,17 +914,29 @@ fn fallback_resolves_plunderer_without_searching_other_episodes() {
             query, "Plunderer",
             "episode 9 must not trigger a search for episode 7"
         );
-        Ok(page(
-            match query {
-                "Plunderer" => vec![series("40600", "Plunderer")],
-                _ => vec![series("other", "Another Series")],
+        Ok(SearchPage {
+            items: match query {
+                "Plunderer" => vec![TestSeries {
+                    id: "40600",
+                    title: "Plunderer",
+                }],
+                _ => vec![TestSeries {
+                    id: "other",
+                    title: "Another Series",
+                }],
             },
-            false,
-        ))
+            has_next_page: false,
+        })
     });
     let mut files = vec![
-        file(8, "S01E09-Plunderer V2.mkv"),
-        file(6, "S01E07-It was Delicious.mkv"),
+        TestFile {
+            index: 8,
+            name: Some("S01E09-Plunderer V2.mkv"),
+        },
+        TestFile {
+            index: 6,
+            name: Some("S01E07-It was Delicious.mkv"),
+        },
     ];
     for (fallback, expected) in [
         (anifile::Fallback::None, None),
@@ -670,7 +946,10 @@ fn fallback_resolves_plunderer_without_searching_other_episodes() {
             block_on(find_episode(
                 &files,
                 &searcher,
-                "40600",
+                &TestSeries {
+                    id: "40600",
+                    title: ""
+                },
                 7,
                 anifile::ResolveOptions { fallback }
             ))
@@ -679,11 +958,17 @@ fn fallback_resolves_plunderer_without_searching_other_episodes() {
         );
     }
 
-    files.push(file(24, "Other S02E07.mkv"));
+    files.push(TestFile {
+        index: 24,
+        name: Some("Other S02E07.mkv"),
+    });
     let error = block_on(find_episode(
         &files,
         &searcher,
-        "40600",
+        &TestSeries {
+            id: "40600",
+            title: "",
+        },
         7,
         anifile::ResolveOptions {
             fallback: anifile::Fallback::AllFiles,
@@ -696,21 +981,36 @@ fn fallback_resolves_plunderer_without_searching_other_episodes() {
 #[test]
 fn a_verified_episode_takes_priority_over_fallback_candidates() {
     let searcher = TestSearcher(|query: &str, _: Option<u16>| {
-        Ok(page(
-            if query == "Example" {
-                vec![series("expected", "Example")]
+        Ok(SearchPage {
+            items: if query == "Example" {
+                vec![TestSeries {
+                    id: "expected",
+                    title: "Example",
+                }]
             } else {
                 vec![]
             },
-            false,
-        ))
+            has_next_page: false,
+        })
     });
-    let files = [file(10, "Other - 01.mkv"), file(20, "Example - 01.mkv")];
+    let files = [
+        TestFile {
+            index: 10,
+            name: Some("Other - 01.mkv"),
+        },
+        TestFile {
+            index: 20,
+            name: Some("Example - 01.mkv"),
+        },
+    ];
     assert_eq!(
         block_on(find_episode(
             &files,
             &searcher,
-            "expected",
+            &TestSeries {
+                id: "expected",
+                title: ""
+            },
             1,
             anifile::ResolveOptions {
                 fallback: anifile::Fallback::AllFiles
@@ -723,20 +1023,37 @@ fn a_verified_episode_takes_priority_over_fallback_candidates() {
 
 #[test]
 fn fallback_rejects_duplicate_episode_numbers_across_seasons_or_types() {
-    let searcher = TestSearcher(|_: &str, _: Option<u16>| Ok(page(vec![], false)));
+    let searcher = TestSearcher(|_: &str, _: Option<u16>| {
+        Ok(SearchPage {
+            items: vec![],
+            has_next_page: false,
+        })
+    });
     for names in [
         ["Example S01E01.mkv", "Example S02E01.mkv"],
         ["Example S1 - 01.mkv", "Example S1 - SP01.mkv"],
     ] {
         for reverse in [false, true] {
-            let mut files = [file(10, names[0]), file(20, names[1])];
+            let mut files = [
+                TestFile {
+                    index: 10,
+                    name: Some(names[0]),
+                },
+                TestFile {
+                    index: 20,
+                    name: Some(names[1]),
+                },
+            ];
             if reverse {
                 files.reverse();
             }
             let error = block_on(find_episode(
                 &files,
                 &searcher,
-                "expected",
+                &TestSeries {
+                    id: "expected",
+                    title: "",
+                },
                 1,
                 anifile::ResolveOptions {
                     fallback: anifile::Fallback::AllFiles,
@@ -750,17 +1067,34 @@ fn fallback_rejects_duplicate_episode_numbers_across_seasons_or_types() {
 
 #[test]
 fn fallback_ignores_openings_and_endings_but_keeps_ovas() {
-    let searcher = TestSearcher(|_: &str, _: Option<u16>| Ok(page(vec![], false)));
+    let searcher = TestSearcher(|_: &str, _: Option<u16>| {
+        Ok(SearchPage {
+            items: vec![],
+            has_next_page: false,
+        })
+    });
     let files = [
-        file(2, "Example S1 - NCOP 1.mkv"),
-        file(3, "Example S1 - NCED 1.mkv"),
-        file(4, "Example S1 - OVA 1.mkv"),
+        TestFile {
+            index: 2,
+            name: Some("Example S1 - NCOP 1.mkv"),
+        },
+        TestFile {
+            index: 3,
+            name: Some("Example S1 - NCED 1.mkv"),
+        },
+        TestFile {
+            index: 4,
+            name: Some("Example S1 - OVA 1.mkv"),
+        },
     ];
     assert_eq!(
         block_on(find_episode(
             &files,
             &searcher,
-            "expected",
+            &TestSeries {
+                id: "expected",
+                title: ""
+            },
             1,
             anifile::ResolveOptions {
                 fallback: anifile::Fallback::AllFiles
@@ -775,9 +1109,15 @@ fn fallback_ignores_openings_and_endings_but_keeps_ovas() {
 fn fallback_does_not_hide_search_errors() {
     let searcher = TestSearcher(|_: &str, _: Option<u16>| Err("search unavailable"));
     let error = block_on(find_episode(
-        &[file(10, "Example - 01.mkv")],
+        &[TestFile {
+            index: 10,
+            name: Some("Example - 01.mkv"),
+        }],
         &searcher,
-        "expected",
+        &TestSeries {
+            id: "expected",
+            title: "",
+        },
         1,
         anifile::ResolveOptions {
             fallback: anifile::Fallback::AllFiles,
@@ -792,13 +1132,19 @@ fn does_not_search_when_no_group_contains_the_requested_episode() {
     let searcher = TestSearcher(|_: &str, _: Option<u16>| {
         panic!("groups without the requested episode must not trigger a search")
     });
-    let files = [file(8, "S01E09-Plunderer V2.mkv")];
+    let files = [TestFile {
+        index: 8,
+        name: Some("S01E09-Plunderer V2.mkv"),
+    }];
     for fallback in [anifile::Fallback::None, anifile::Fallback::AllFiles] {
         assert_eq!(
             block_on(find_episode(
                 &files,
                 &searcher,
-                "40600",
+                &TestSeries {
+                    id: "40600",
+                    title: ""
+                },
                 7,
                 anifile::ResolveOptions { fallback }
             ))

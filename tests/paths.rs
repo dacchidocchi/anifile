@@ -78,7 +78,10 @@ fn check(path: &'static str, query: &'static str) {
         block_on(find_episode(
             &files,
             &catalog,
-            "expected",
+            &Anime {
+                id: "expected",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -110,7 +113,10 @@ fn uses_parent_for_untitled_files_and_preserves_episode_and_file_index() {
             block_on(find_episode(
                 &files,
                 &catalog,
-                "expected",
+                &Anime {
+                    id: "expected",
+                    title: ""
+                },
                 episode,
                 anifile::ResolveOptions::default()
             ))
@@ -122,7 +128,10 @@ fn uses_parent_for_untitled_files_and_preserves_episode_and_file_index() {
         block_on(find_episode(
             &files,
             &catalog,
-            "expected",
+            &Anime {
+                id: "expected",
+                title: ""
+            },
             10,
             anifile::ResolveOptions::default()
         ))
@@ -185,7 +194,10 @@ fn skips_openings_and_endings_in_subdirectories() {
         block_on(find_episode(
             &files,
             &catalog,
-            "expected",
+            &Anime {
+                id: "expected",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -213,7 +225,10 @@ fn parent_context_still_requires_the_requested_series_id() {
         block_on(find_episode(
             &files,
             &catalog,
-            "different-series",
+            &Anime {
+                id: "different-series",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default()
         ))
@@ -230,7 +245,11 @@ fn resolves_eminence_with_its_original_episode_filename() {
         type Series = Anime;
         type Error = std::convert::Infallible;
 
-        async fn search(&self, query: &str, _: Option<u16>) -> Result<SearchPage<Anime>, Self::Error> {
+        async fn search(
+            &self,
+            query: &str,
+            _: Option<u16>,
+        ) -> Result<SearchPage<Anime>, Self::Error> {
             let items = match query {
                 "The Eminence in Shadow" => vec![Anime {
                     id: "eminence",
@@ -257,7 +276,10 @@ fn resolves_eminence_with_its_original_episode_filename() {
         block_on(find_episode(
             &files,
             &EminenceCatalog,
-            "eminence",
+            &Anime {
+                id: "eminence",
+                title: ""
+            },
             1,
             anifile::ResolveOptions::default(),
         ))

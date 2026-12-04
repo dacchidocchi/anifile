@@ -17,7 +17,10 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
             Self::Search(err) => write!(f, "search failed: {err}"),
             Self::PaginationLimitExceeded => f.write_str("search pagination limit exceeded"),
             Self::AmbiguousFallback { episode } => {
-                write!(f, "ambiguous fallback: multiple files match episode {episode}")
+                write!(
+                    f,
+                    "ambiguous fallback: multiple files match episode {episode}"
+                )
             }
         }
     }

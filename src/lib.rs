@@ -31,14 +31,14 @@ pub struct ResolveOptions {
     pub fallback: Fallback,
 }
 
-/// Returns the collection index of the file matching `series_id` and `episode_number`,
+/// Returns the collection index of the file matching `series` and `episode_number`,
 /// or `Ok(None)` if no file can be resolved.
 ///
 /// Search errors from `searcher` are always propagated and never trigger [`Fallback`].
 pub async fn find_episode<F: IndexedFile, S: Searcher>(
     files: &[F],
     searcher: &S,
-    series_id: &str,
+    series: &impl Series,
     episode_number: u32,
     options: ResolveOptions,
 ) -> Result<Option<usize>, Error<S::Error>> {
@@ -49,21 +49,45 @@ pub async fn find_episode<F: IndexedFile, S: Searcher>(
         .filter(|file| file.episode == episode_number)
         .collect();
 
+    // Fast path: if the target series provides a title, check for an exact case-insensitive
+    // match against candidate title variants (file title first, then parent directory title)
+    // to avoid unnecessary searcher calls.
+    if !series.title().is_empty() {
+        let target_title = series.title().to_lowercase();
+        if let Some(index) =
+            match_exact_title(&candidates, |file| file.title.as_ref(), &target_title)
+        {
+            return Ok(Some(index));
+        }
+        if let Some(index) = match_exact_title(
+            &candidates,
+            |file| file.parent_title.as_ref(),
+            &target_title,
+        ) {
+            return Ok(Some(index));
+        }
+    }
+
     // Stage 2 (Pass 1): resolve using the primary title (from the filename, or inherited from a
     // parent directory when the filename has no title).
-    if let Some(index) =
-        resolve_candidates(&candidates, |file| file.title.as_ref(), searcher, series_id).await?
+    if let Some(index) = resolve_candidates(
+        &candidates,
+        |file| file.title.as_ref(),
+        searcher,
+        series.id(),
+    )
+    .await?
     {
         return Ok(Some(index));
     }
 
     // Stage 3 (Pass 2): if Pass 1 failed, retry using the parent directory title for files whose
-    // own filename title did not match `series_id` (e.g. episode titles parsed as series titles).
+    // own filename title did not match `series.id()` (e.g. episode titles parsed as series titles).
     if let Some(index) = resolve_candidates(
         &candidates,
         |file| file.parent_title.as_ref(),
         searcher,
-        series_id,
+        series.id(),
     )
     .await?
     {
@@ -84,6 +108,26 @@ pub async fn find_episode<F: IndexedFile, S: Searcher>(
     }
 
     Ok(None)
+}
+
+fn match_exact_title(
+    candidates: &[EpisodeFile],
+    get_title: impl Fn(&EpisodeFile) -> Option<&EpisodeTitle>,
+    target_title: &str,
+) -> Option<usize> {
+    for file in candidates {
+        let Some(title) = get_title(file) else {
+            continue;
+        };
+        if title
+            .variants()
+            .iter()
+            .any(|variant| variant.to_lowercase() == target_title)
+        {
+            return Some(file.index);
+        }
+    }
+    None
 }
 
 /// Queries each unique title extracted from `candidates` (in order of appearance) and returns the

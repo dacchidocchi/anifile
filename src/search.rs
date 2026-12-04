@@ -8,12 +8,13 @@ pub struct SearchPage<T> {
     pub has_next_page: bool,
 }
 
-/// An anime series entry returned by a [`Searcher`].
+/// An anime series entry, representing either the target series to resolve or a candidate
+/// returned by a [`Searcher`].
 pub trait Series {
     /// Returns the unique identifier for this series as defined by the metadata provider.
     fn id(&self) -> &str;
 
-    /// Returns the title used to compare this series with a parsed filename.
+    /// Returns the series title used for matching against parsed filenames and directories.
     fn title(&self) -> &str;
 }
 
@@ -44,7 +45,10 @@ pub trait Searcher {
             let mut page = 1u16;
 
             loop {
-                let result = self.search(query, Some(page)).await.map_err(Error::Search)?;
+                let result = self
+                    .search(query, Some(page))
+                    .await
+                    .map_err(Error::Search)?;
 
                 for series in result.items {
                     if series.title().is_empty() {
