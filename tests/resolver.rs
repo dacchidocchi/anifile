@@ -1,4 +1,4 @@
-use anifile::{Error, IndexedFile, SearchPage, Searcher, Series, find_episode};
+use anifile::{Error, IndexedFile, MatchedEpisode, ResolveOptions, SearchPage, Searcher, Series};
 use futures_executor::block_on;
 
 #[derive(Clone, Debug)]
@@ -101,32 +101,42 @@ fn selects_the_requested_season_regardless_of_file_or_candidate_order() {
             });
 
             assert_eq!(
-                block_on(find_episode(
+                block_on(anifile::resolve(
                     &files,
                     &searcher,
                     &TestSeries {
                         id: "season-1",
                         title: ""
                     },
-                    1,
-                    anifile::ResolveOptions::default()
+                    ResolveOptions {
+                        episode: Some(1),
+                        ..ResolveOptions::default()
+                    }
                 ))
                 .unwrap(),
-                Some(42)
+                vec![MatchedEpisode {
+                    episode: 1,
+                    file_index: 42
+                }]
             );
             assert_eq!(
-                block_on(find_episode(
+                block_on(anifile::resolve(
                     &files,
                     &searcher,
                     &TestSeries {
                         id: "season-2",
                         title: ""
                     },
-                    1,
-                    anifile::ResolveOptions::default()
+                    ResolveOptions {
+                        episode: Some(1),
+                        ..ResolveOptions::default()
+                    }
                 ))
                 .unwrap(),
-                Some(7)
+                vec![MatchedEpisode {
+                    episode: 1,
+                    file_index: 7
+                }]
             );
         }
     }
@@ -143,32 +153,36 @@ fn rejects_a_different_season_even_when_the_requested_id_is_in_search_results() 
     });
 
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files[1..],
             &searcher,
             &TestSeries {
                 id: "season-1",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files[..1],
             &searcher,
             &TestSeries {
                 id: "season-2",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
 }
 
@@ -200,32 +214,39 @@ fn selects_the_requested_episode_and_preserves_the_original_file_index() {
     });
 
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &searcher,
             &TestSeries {
                 id: "example",
                 title: ""
             },
-            2,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(2),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        Some(81)
+        vec![MatchedEpisode {
+            episode: 2,
+            file_index: 81
+        }]
     );
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &searcher,
             &TestSeries {
                 id: "example",
                 title: ""
             },
-            4,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(4),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
 }
 
@@ -240,7 +261,7 @@ fn does_not_fall_back_to_the_base_title_for_later_seasons() {
     });
 
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &[TestFile {
                 index: 3,
                 name: Some("Example - S02E01.mkv")
@@ -250,11 +271,13 @@ fn does_not_fall_back_to_the_base_title_for_later_seasons() {
                 id: "example",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
 }
 
@@ -276,7 +299,7 @@ fn tries_the_next_season_variant_when_the_first_has_no_results() {
     });
 
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &[TestFile {
                 index: 3,
                 name: Some("Example - S02E01.mkv")
@@ -286,11 +309,16 @@ fn tries_the_next_season_variant_when_the_first_has_no_results() {
                 id: "season-2",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        Some(3)
+        vec![MatchedEpisode {
+            episode: 1,
+            file_index: 3
+        }]
     );
 }
 
@@ -308,7 +336,7 @@ fn does_not_try_other_variants_just_to_find_the_requested_id() {
     });
 
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &[TestFile {
                 index: 3,
                 name: Some("Example - S02E01.mkv")
@@ -318,11 +346,13 @@ fn does_not_try_other_variants_just_to_find_the_requested_id() {
                 id: "season-1",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
 }
 
@@ -451,7 +481,7 @@ fn propagates_search_errors_instead_of_accepting_an_incomplete_search() {
         _ => panic!("unexpected page: {number:?}"),
     });
 
-    let error = block_on(find_episode(
+    let error = block_on(anifile::resolve(
         &[TestFile {
             index: 3,
             name: Some("Example - 01.mkv"),
@@ -461,8 +491,10 @@ fn propagates_search_errors_instead_of_accepting_an_incomplete_search() {
             id: "approximate",
             title: "",
         },
-        1,
-        anifile::ResolveOptions::default(),
+        ResolveOptions {
+            episode: Some(1),
+            ..ResolveOptions::default()
+        },
     ))
     .unwrap_err();
     assert_eq!(error, Error::Search("search unavailable"));
@@ -489,32 +521,36 @@ fn ignores_missing_names_and_files_without_episode_metadata() {
     ];
 
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &searcher,
             &TestSeries {
                 id: "example",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
     assert_eq!(
-        block_on(find_episode::<TestFile, _>(
+        block_on(anifile::resolve::<TestFile, _>(
             &[],
             &searcher,
             &TestSeries {
                 id: "example",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
 }
 
@@ -612,15 +648,20 @@ fn separates_regular_episodes_specials_and_ovas_in_the_same_season() {
                 ("6801", 2, 21),
             ] {
                 assert_eq!(
-                    block_on(find_episode(
+                    block_on(anifile::resolve(
                         &files,
                         &searcher,
                         &TestSeries { id, title: "" },
-                        episode,
-                        anifile::ResolveOptions::default()
+                        ResolveOptions {
+                            episode: Some(episode),
+                            ..ResolveOptions::default()
+                        }
                     ))
                     .unwrap(),
-                    Some(index)
+                    vec![MatchedEpisode {
+                        episode,
+                        file_index: index
+                    }]
                 );
             }
         }
@@ -640,18 +681,20 @@ fn does_not_use_specials_or_ovas_when_regular_episodes_are_missing() {
         .filter(|file| ![6, 7].contains(&file.index))
         .collect::<Vec<_>>();
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &searcher,
             &TestSeries {
                 id: "6550",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
 }
 
@@ -672,7 +715,7 @@ fn special_searches_preserve_both_season_and_type() {
         })
     });
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &[TestFile {
                 index: 3,
                 name: Some("Example S2 - SP01.mkv")
@@ -682,11 +725,16 @@ fn special_searches_preserve_both_season_and_type() {
                 id: "specials",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        Some(3)
+        vec![MatchedEpisode {
+            episode: 1,
+            file_index: 3
+        }]
     );
 }
 
@@ -708,7 +756,7 @@ fn special_label_variants_resolve_to_the_specials_title() {
             })
         });
         assert_eq!(
-            block_on(find_episode(
+            block_on(anifile::resolve(
                 &[TestFile {
                     index: 8,
                     name: Some(name)
@@ -718,11 +766,16 @@ fn special_label_variants_resolve_to_the_specials_title() {
                     id: "specials",
                     title: ""
                 },
-                1,
-                anifile::ResolveOptions::default()
+                ResolveOptions {
+                    episode: Some(1),
+                    ..ResolveOptions::default()
+                }
             ))
             .unwrap(),
-            Some(8)
+            vec![MatchedEpisode {
+                episode: 1,
+                file_index: 8
+            }]
         );
     }
 }
@@ -742,18 +795,20 @@ fn numbered_openings_and_endings_are_not_selected_as_episodes() {
         },
     ];
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &searcher,
             &TestSeries {
                 id: "7258",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
 }
 
@@ -790,35 +845,40 @@ fn fallback_resolves_bokutachi_when_the_recap_has_the_closest_title() {
         })
     });
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &searcher,
             &TestSeries {
                 id: "42924",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
     for (episode, index) in [(1, 3), (2, 7)] {
         assert_eq!(
-            block_on(find_episode(
+            block_on(anifile::resolve(
                 &files,
                 &searcher,
                 &TestSeries {
                     id: "42924",
                     title: ""
                 },
-                episode,
-                anifile::ResolveOptions {
-                    fallback: anifile::Fallback::AllFiles
+                ResolveOptions {
+                    fallback: anifile::Fallback::AllFiles,
+                    episode: Some(episode)
                 }
             ))
             .unwrap(),
-            Some(index)
+            vec![MatchedEpisode {
+                episode,
+                file_index: index
+            }]
         );
     }
 }
@@ -841,18 +901,34 @@ fn fallback_handles_empty_search_results_and_keeps_the_requested_episode() {
             name: Some("Example - 01.mkv"),
         },
     ];
-    for (episode, expected) in [(1, Some(10)), (2, Some(20)), (3, None)] {
+    for (episode, expected) in [
+        (
+            1,
+            vec![MatchedEpisode {
+                episode: 1,
+                file_index: 10,
+            }],
+        ),
+        (
+            2,
+            vec![MatchedEpisode {
+                episode: 2,
+                file_index: 20,
+            }],
+        ),
+        (3, vec![]),
+    ] {
         assert_eq!(
-            block_on(find_episode(
+            block_on(anifile::resolve(
                 &files,
                 &searcher,
                 &TestSeries {
                     id: "expected",
                     title: ""
                 },
-                episode,
-                anifile::ResolveOptions {
-                    fallback: anifile::Fallback::AllFiles
+                ResolveOptions {
+                    fallback: anifile::Fallback::AllFiles,
+                    episode: Some(episode)
                 }
             ))
             .unwrap(),
@@ -876,34 +952,39 @@ fn fallback_keeps_untitled_videos_without_a_parent_path() {
         },
     ];
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &searcher,
             &TestSeries {
                 id: "expected",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
-        ))
-        .unwrap(),
-        None
-    );
-    assert_eq!(
-        block_on(find_episode(
-            &files,
-            &searcher,
-            &TestSeries {
-                id: "expected",
-                title: ""
-            },
-            1,
-            anifile::ResolveOptions {
-                fallback: anifile::Fallback::AllFiles
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
             }
         ))
         .unwrap(),
-        Some(10)
+        vec![]
+    );
+    assert_eq!(
+        block_on(anifile::resolve(
+            &files,
+            &searcher,
+            &TestSeries {
+                id: "expected",
+                title: ""
+            },
+            ResolveOptions {
+                fallback: anifile::Fallback::AllFiles,
+                episode: Some(1)
+            }
+        ))
+        .unwrap(),
+        vec![MatchedEpisode {
+            episode: 1,
+            file_index: 10
+        }]
     );
 }
 
@@ -939,19 +1020,27 @@ fn fallback_resolves_plunderer_without_searching_other_episodes() {
         },
     ];
     for (fallback, expected) in [
-        (anifile::Fallback::None, None),
-        (anifile::Fallback::AllFiles, Some(6)),
+        (anifile::Fallback::None, vec![]),
+        (
+            anifile::Fallback::AllFiles,
+            vec![MatchedEpisode {
+                episode: 7,
+                file_index: 6,
+            }],
+        ),
     ] {
         assert_eq!(
-            block_on(find_episode(
+            block_on(anifile::resolve(
                 &files,
                 &searcher,
                 &TestSeries {
                     id: "40600",
                     title: ""
                 },
-                7,
-                anifile::ResolveOptions { fallback }
+                ResolveOptions {
+                    fallback,
+                    episode: Some(7)
+                }
             ))
             .unwrap(),
             expected
@@ -962,16 +1051,16 @@ fn fallback_resolves_plunderer_without_searching_other_episodes() {
         index: 24,
         name: Some("Other S02E07.mkv"),
     });
-    let error = block_on(find_episode(
+    let error = block_on(anifile::resolve(
         &files,
         &searcher,
         &TestSeries {
             id: "40600",
             title: "",
         },
-        7,
-        anifile::ResolveOptions {
+        ResolveOptions {
             fallback: anifile::Fallback::AllFiles,
+            episode: Some(7),
         },
     ))
     .unwrap_err();
@@ -1004,20 +1093,23 @@ fn a_verified_episode_takes_priority_over_fallback_candidates() {
         },
     ];
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &searcher,
             &TestSeries {
                 id: "expected",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions {
-                fallback: anifile::Fallback::AllFiles
+            ResolveOptions {
+                fallback: anifile::Fallback::AllFiles,
+                episode: Some(1)
             }
         ))
         .unwrap(),
-        Some(20)
+        vec![MatchedEpisode {
+            episode: 1,
+            file_index: 20
+        }]
     );
 }
 
@@ -1047,16 +1139,16 @@ fn fallback_rejects_duplicate_episode_numbers_across_seasons_or_types() {
             if reverse {
                 files.reverse();
             }
-            let error = block_on(find_episode(
+            let error = block_on(anifile::resolve(
                 &files,
                 &searcher,
                 &TestSeries {
                     id: "expected",
                     title: "",
                 },
-                1,
-                anifile::ResolveOptions {
+                ResolveOptions {
                     fallback: anifile::Fallback::AllFiles,
+                    episode: Some(1),
                 },
             ))
             .unwrap_err();
@@ -1088,27 +1180,30 @@ fn fallback_ignores_openings_and_endings_but_keeps_ovas() {
         },
     ];
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &searcher,
             &TestSeries {
                 id: "expected",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions {
-                fallback: anifile::Fallback::AllFiles
+            ResolveOptions {
+                fallback: anifile::Fallback::AllFiles,
+                episode: Some(1)
             }
         ))
         .unwrap(),
-        Some(4)
+        vec![MatchedEpisode {
+            episode: 1,
+            file_index: 4
+        }]
     );
 }
 
 #[test]
 fn fallback_does_not_hide_search_errors() {
     let searcher = TestSearcher(|_: &str, _: Option<u16>| Err("search unavailable"));
-    let error = block_on(find_episode(
+    let error = block_on(anifile::resolve(
         &[TestFile {
             index: 10,
             name: Some("Example - 01.mkv"),
@@ -1118,9 +1213,9 @@ fn fallback_does_not_hide_search_errors() {
             id: "expected",
             title: "",
         },
-        1,
-        anifile::ResolveOptions {
+        ResolveOptions {
             fallback: anifile::Fallback::AllFiles,
+            episode: Some(1),
         },
     ))
     .unwrap_err();
@@ -1138,18 +1233,20 @@ fn does_not_search_when_no_group_contains_the_requested_episode() {
     }];
     for fallback in [anifile::Fallback::None, anifile::Fallback::AllFiles] {
         assert_eq!(
-            block_on(find_episode(
+            block_on(anifile::resolve(
                 &files,
                 &searcher,
                 &TestSeries {
                     id: "40600",
                     title: ""
                 },
-                7,
-                anifile::ResolveOptions { fallback }
+                ResolveOptions {
+                    fallback,
+                    episode: Some(7)
+                }
             ))
             .unwrap(),
-            None
+            vec![]
         );
     }
 }

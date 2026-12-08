@@ -1,6 +1,6 @@
 use std::{cell::Cell, path::Path};
 
-use anifile::{IndexedFile, SearchPage, Searcher, Series, find_episode};
+use anifile::{IndexedFile, MatchedEpisode, ResolveOptions, SearchPage, Searcher, Series};
 use futures_executor::block_on;
 
 struct File {
@@ -75,18 +75,23 @@ fn check(path: &'static str, query: &'static str) {
     let catalog = Catalog::new(query);
     let files = [File { index: 42, path }];
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &catalog,
             &Anime {
                 id: "expected",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        Some(42)
+        vec![MatchedEpisode {
+            episode: 1,
+            file_index: 42
+        }]
     );
     assert_eq!(catalog.calls.get(), 1);
 }
@@ -110,33 +115,40 @@ fn uses_parent_for_untitled_files_and_preserves_episode_and_file_index() {
     let catalog = Catalog::new("Example");
     for (episode, index) in [(1, 0), (2, 1), (20, 19)] {
         assert_eq!(
-            block_on(find_episode(
+            block_on(anifile::resolve(
                 &files,
                 &catalog,
                 &Anime {
                     id: "expected",
                     title: ""
                 },
-                episode,
-                anifile::ResolveOptions::default()
+                ResolveOptions {
+                    episode: Some(episode),
+                    ..ResolveOptions::default()
+                }
             ))
             .unwrap(),
-            Some(index)
+            vec![MatchedEpisode {
+                episode,
+                file_index: index
+            }]
         );
     }
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &catalog,
             &Anime {
                 id: "expected",
                 title: ""
             },
-            10,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(10),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
     assert_eq!(catalog.calls.get(), 3);
 }
@@ -191,18 +203,20 @@ fn skips_openings_and_endings_in_subdirectories() {
         },
     ];
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &catalog,
             &Anime {
                 id: "expected",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
     assert_eq!(catalog.calls.get(), 0);
 }
@@ -222,18 +236,20 @@ fn parent_context_still_requires_the_requested_series_id() {
         path: "Example S02/S02E01.mkv",
     }];
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &catalog,
             &Anime {
                 id: "different-series",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default()
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            }
         ))
         .unwrap(),
-        None
+        vec![]
     );
 }
 
@@ -273,17 +289,22 @@ fn resolves_eminence_with_its_original_episode_filename() {
         path: "The Eminence in Shadow S01 1080p Dual Audio  BDRip 10 bits DD + x265-EMBER/S01E01-The Hated Classmate [0D453E55].mkv",
     }];
     assert_eq!(
-        block_on(find_episode(
+        block_on(anifile::resolve(
             &files,
             &EminenceCatalog,
             &Anime {
                 id: "eminence",
                 title: ""
             },
-            1,
-            anifile::ResolveOptions::default(),
+            ResolveOptions {
+                episode: Some(1),
+                ..ResolveOptions::default()
+            },
         ))
         .unwrap(),
-        Some(0),
+        vec![MatchedEpisode {
+            episode: 1,
+            file_index: 0
+        }],
     );
 }
